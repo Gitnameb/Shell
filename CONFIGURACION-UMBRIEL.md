@@ -822,10 +822,11 @@ seguidas ya no toma el tamaño del mosaico como si fuera el de ventana.
 ### Barra de título nativa
 
 La barra que dibuja Umbriel comparte la misma lista de acciones. En
-`[appearance.title_bar] buttons` se añadió `"fullscreen"`:
+`[appearance.title_bar] buttons` están `"fullscreen"`, `"fixed_render"` y
+`"restart"`:
 
 ```toml
-buttons = ["volume", "float", "pin", "fullscreen", "move", "minimize", "maximize", "close"]
+buttons = ["volume", "float", "pin", "fullscreen", "move", "minimize", "maximize", "fixed_render", "restart", "close"]
 ```
 
 - El botón de pantalla completa va después de fijar y antes de mover, igual
@@ -840,6 +841,25 @@ buttons = ["volume", "float", "pin", "fullscreen", "move", "minimize", "maximize
   fichas.
 - El botón de flotar se sigue ocultando en escritorios flotantes y el de
   fijar en ventanas en mosaico. Pantalla completa se muestra siempre.
+- `"fixed_render"` solo aparece en ventanas XWayland. Alterna el piloto de
+  render fijo de esa app en caliente y guarda la preferencia manual por
+  `app_id` en `~/.local/state/umbriel/fixed-render.json`, así que se recuerda
+  entre sesiones. Encender lo engancha al instante; apagar vuelve a pedir al
+  cliente el tamaño normal de ventana, celda o pantalla completa. Si el
+  cliente se niega, el piloto se queda activo hasta reiniciar la app y el
+  listado `umbriel windows --json` lo expone en `fixed_render_stuck`. La
+  exclusión explícita `[general] fixed_render_exclude` sigue ganando a todo;
+  el apagado manual también suprime la inclusión y la detección automática.
+- `"restart"` solo aparece si la ventana publica un PID. Envía el evento IPC
+  `window_restart` al shell, que muestra una confirmación breve y ejecuta
+  `scripts/shell-restart-app`: termina el árbol del proceso y lo relanza por
+  `steam -applaunch` si el app id es `steam_app_<id>`, por su entrada de
+  escritorio o con la línea de comandos, directorio y entorno guardados de
+  `/proc`.
+- Los dos botones nuevos llevan glifos propios en
+  `src/scene/title_bar_icon.cpp`: un marco con el render encajado y una flecha
+  circular. El listado de ventanas publica `fixed_render`,
+  `fixed_render_manual` y `fixed_render_stuck`.
 
 ### Cierre de paneles
 

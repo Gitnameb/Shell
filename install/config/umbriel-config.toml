@@ -12,6 +12,10 @@
 # Qt y el tema de iconos antes de lanzar Quickshell.
 autostart = ["/home/USUARIO/.local/bin/shell-start"]
 xwayland = true
+# AIMP declara un mínimo grande y el piloto de render fijo lo escalaba en el
+# mosaico. Genshin Impact se publica como steam_app_7925369 y el piloto lo
+# tomaba por juego de Steam. Se excluyen para que se redimensionen normal.
+fixed_render_exclude = ["aimp", "steam_app_7925369"]
 # El escritorio imita el mockup, sin una hoja de atajos encima al arrancar.
 # Se puede abrir a demanda con Mod+F1.
 show_cheatsheet = false
@@ -46,10 +50,11 @@ mode = "forced"
 height = 36
 font = "sans 11"
 button_position = "right"
-# Del título hacia fuera: flotar, fijar, pantalla completa, mover (abre la
-# vista general), minimizar, maximizar y cerrar. Los cuatro primeros son del
-# edit del shell.
-buttons = ["volume", "float", "pin", "fullscreen", "move", "minimize", "maximize", "close"]
+# Del título hacia fuera: volumen, flotar, fijar, pantalla completa, mover
+# (abre la vista general), minimizar, maximizar, render fijo, reiniciar y
+# cerrar. Render fijo y reiniciar son del edit del shell; el primero alterna
+# el piloto por app y el segundo pide confirmación antes de relanzarla.
+buttons = ["volume", "float", "pin", "fullscreen", "move", "minimize", "maximize", "fixed_render", "restart", "close"]
 button_corner_radius = 6
 button_glyph = "always"
 button_background = true

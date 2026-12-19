@@ -32,6 +32,7 @@ config_root="${XDG_CONFIG_HOME:-$HOME/.config}"
 state_dir="$config_root/umbriel"
 state="$state_dir/virtual-output.state"
 user_conf="$state_dir/virtual-output.conf"
+focus_pid_file="$state_dir/virtual-output-focus.pid"
 
 action=${1:-toggle}
 [ "$#" -gt 0 ] && shift
@@ -242,6 +243,28 @@ restore_entries() {
         printf 'virtual-output: no se pudieron reparar los datos de restauración del portal\n' >&2
 }
 
+# El foco de teclado tiene que seguir a la ventana que aparece en la salida
+# virtual. Si se queda en el monitor físico, Steam cree que transmite el
+# escritorio y manda el mando al menú de Big Picture aunque el móvil vea el
+# juego. El vigilante solo se usa con el preset de Steam Link.
+stop_focus_watch() {
+    [ -r "$focus_pid_file" ] || return 0
+    pid=$(cat "$focus_pid_file" 2>/dev/null || true)
+    if [ -n "$pid" ] && [ -r "/proc/$pid/cmdline" ] &&
+        tr '\0' ' ' <"/proc/$pid/cmdline" | grep -q 'virtual-output-focus'; then
+        kill "$pid" 2>/dev/null || true
+    fi
+    rm -f "$focus_pid_file"
+}
+
+start_focus_watch() {
+    stop_focus_watch
+    helper="$self_dir/virtual-output-focus"
+    [ -x "$helper" ] || return 0
+    nohup "$helper" "$1" >/dev/null 2>&1 &
+    printf '%s\n' "$!" >"$focus_pid_file"
+}
+
 # --- Acciones --------------------------------------------------------------
 
 do_on() {
@@ -296,6 +319,11 @@ do_on() {
     write_state 1 "$name" "$mode" "$preset" "$capture_apps" "$physical"
     retarget "$name"
     restore_entries
+    if [ "$preset" = steamlink ]; then
+        start_focus_watch "$name"
+    else
+        stop_focus_watch
+    fi
 
     printf 'Salida virtual %s activa: %s.\n' "$name" "$mode"
     printf 'Las capturas del portal usarán %s mientras el modo esté activo.\n' "$name"
@@ -311,6 +339,7 @@ do_off() {
     physical=${physical:-$(detect_physical "$old_name")}
     physical=${physical:-HDMI-A-1}
 
+    stop_focus_watch
     if [ "$physical" != "$old_name" ]; then
         retarget "$physical"
     fi
@@ -356,6 +385,9 @@ do_mode() {
     write_state 1 "$name" "$mode" "$preset" "$capture_apps" "$state_physical"
     retarget "$name"
     restore_entries
+    if [ "$preset" = steamlink ]; then
+        start_focus_watch "$name"
+    fi
     printf 'Salida %s ahora en %s. Vuelve a abrir el juego o Big Picture.\n' "$name" "$mode"
 }
 

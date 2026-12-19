@@ -55,6 +55,20 @@ Progreso (2026-11-12):
   (1280x720, 1600x900) y el preset genérico.
 - Pendiente: una UI de resolución en el centro de control y una prueba de
   instalación limpia que confirme el include y el `chooser_cmd`.
+- Hecho (2026-11-23): el mando de Steam Link se quedaba en el menú de Big
+  Picture porque, al abrir el juego en la salida virtual, el foco de teclado
+  seguía en el monitor físico (o se perdía al reconectar `HDMI-A-1`). Steam
+  transmitía el escritorio con la imagen del juego y usaba el layout
+  «Desktop». `virtual-output-focus` enfoca las ventanas nuevas de la salida
+  virtual y recupera el foco al cambiar las salidas; el preset `steamlink` lo
+  arranca y lo para con el modo. Ver `VIRTUAL-OUTPUT.md`.
+- Pendiente (2026-11-23): al lanzar un juego desde Steam, Big Picture se queda
+  a pantalla completa en la salida virtual y tapa la ventana del juego. Hay que
+  moverlo al monitor físico (o minimizarlo) y enfocar/pantalla completa el
+  juego automáticamente; valorar ocultar la barra del shell en `steamlink`.
+- Pendiente (2026-11-23): opción de prioridad de red. Si el cable está
+  conectado, apagar la WiFi o bajar su prioridad para que no vuelva a robar la
+  ruta directa de `192.168.1.0/24` (pasó al reconectar `</System5G>`).
 
 ## Estado al cerrar esta sesión
 

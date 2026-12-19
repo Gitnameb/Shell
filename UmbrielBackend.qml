@@ -54,6 +54,15 @@ Scope {
     property string windowVolumeId: ""
     property real windowVolumeX: 0
     property real windowVolumeY: 0
+    // El botón de reinicio de la barra de título nativa pide confirmar el
+    // reinicio de la aplicación de esa ventana. Un serial separa pulsaciones.
+    property int windowRestartSerial: 0
+    property string windowRestartId: ""
+    property string windowRestartAppId: ""
+    property int windowRestartPid: 0
+    property string windowRestartTitle: ""
+    property real windowRestartX: 0
+    property real windowRestartY: 0
 
     readonly property var capabilities: ({
         nativeTitlebar: true,      // barra de título del propio Umbriel
@@ -595,7 +604,7 @@ Scope {
     Process {
         id: eventsProc
 
-        command: ["umbriel", "subscribe", "workspaces,windows,window_volume"]
+        command: ["umbriel", "subscribe", "workspaces,windows,window_volume,window_restart"]
         running: root.available
 
         stdout: SplitParser {
@@ -614,6 +623,15 @@ Scope {
                         root.windowVolumeX = Number(data.x) || 0;
                         root.windowVolumeY = Number(data.y) || 0;
                         root.windowVolumeSerial = Number(data.serial) || 0;
+                    } else if (message.event === "window_restart") {
+                        const data = message.data || ({});
+                        root.windowRestartId = String(data.id || "");
+                        root.windowRestartAppId = String(data.app_id || "");
+                        root.windowRestartPid = Number(data.pid) || 0;
+                        root.windowRestartTitle = String(data.title || "");
+                        root.windowRestartX = Number(data.x) || 0;
+                        root.windowRestartY = Number(data.y) || 0;
+                        root.windowRestartSerial = Number(data.serial) || 0;
                     }
                 } catch (error) {
                 }

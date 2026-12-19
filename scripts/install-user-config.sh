@@ -199,7 +199,7 @@ run install -m755 "$REPO_DIR/install/bin/umbriel-config-guard" \
     "$TARGET_HOME/.local/bin/umbriel-config-guard"
 run install -m755 "$REPO_DIR/install/bin/steamlink-mode" \
     "$TARGET_HOME/.local/bin/steamlink-mode"
-for tool in virtual-output virtual-output-chooser virtual-output-restore; do
+for tool in virtual-output virtual-output-chooser virtual-output-restore virtual-output-focus; do
     run install -m755 "$REPO_DIR/install/bin/$tool" "$TARGET_HOME/.local/bin/$tool"
 done
 

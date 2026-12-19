@@ -99,6 +99,20 @@ Hay tres capas, todas en espacio de usuario:
 Durante una emisión activa, `virtual-output` también llama a
 `screencast-set-output` para redirigir la captura en caliente.
 
+## Foco y mando de Steam Link
+
+Steam decide si transmite el escritorio o un juego según la ventana que tiene el
+foco. Si el juego se abre en la salida virtual pero el foco de teclado se queda
+en el monitor físico, el móvil ve la imagen del juego y el mando sigue moviendo
+el menú de Big Picture.
+
+Con el preset `steamlink`, `virtual-output` arranca `virtual-output-focus`
+mientras el modo está activo. Escucha los eventos del compositor, enfoca cada
+ventana nueva que aparece en la salida virtual y, si la lista de salidas cambia
+(por ejemplo, cuando el monitor físico se desconecta y vuelve a conectar al
+iniciar un juego a pantalla completa), recupera el foco de la última ventana
+enfocada. Al desactivar el modo, el vigilante se detiene.
+
 ## Limitaciones
 
 - Las capturas de **ventana** no se fuerzan: el selector normal sigue
@@ -120,6 +134,7 @@ Durante una emisión activa, `virtual-output` también llama a
 | `install/bin/steamlink-mode` | Preset de Steam Link sobre `virtual-output`. |
 | `install/bin/virtual-output-chooser` | Selector del portal: fuerza la salida virtual. |
 | `install/bin/virtual-output-restore` | Repara los datos de restauración del portal. |
+| `install/bin/virtual-output-focus` | Enfoca las ventanas de la salida virtual (mando de Steam Link). |
 | `install/config/xdg-desktop-portal-umbriel.toml` | Plantilla del `chooser_cmd`. |
 | `~/.config/umbriel/virtual-output.toml` | Include generado con reglas y tamaño. |
 | `~/.config/umbriel/virtual-output.state` | Último nombre, resolución y preset. |

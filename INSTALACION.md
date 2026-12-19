@@ -629,9 +629,11 @@ Copiar `install/config/umbriel-config.toml` a
 
 - `[general] autostart` con la ruta correcta.
 - `[appearance.title_bar] buttons = ["volume", "float", "pin", "fullscreen", "move",
-  "minimize", "maximize", "close"]`. Pantalla completa va después de fijar y
-  antes de mover, tanto en la barra nativa como en el menú del clic derecho; el
-  subtítulo «app · escritorio» ya no se dibuja.
+  "minimize", "maximize", "fixed_render", "restart", "close"]`. Pantalla completa
+  va después de fijar y antes de mover, tanto en la barra nativa como en el menú
+  del clic derecho; el subtítulo «app · escritorio» ya no se dibuja. Render fijo
+  y reiniciar son los botones nuevos del edit: el primero alterna el piloto por
+  app (con preferencia guardada) y el segundo confirma y relanza la aplicación.
 - `[input.keyboard] layout = "es"`.
 - `[output."<conector>"] workspaces = 9`, con el conector que detecta el
   instalador.

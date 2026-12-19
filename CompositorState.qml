@@ -102,6 +102,20 @@ Singleton {
         ? Number(root.backend.windowVolumeX) || 0 : 0
     readonly property real windowVolumeY: root.backend
         ? Number(root.backend.windowVolumeY) || 0 : 0
+    readonly property int windowRestartSerial: root.backend
+        ? Number(root.backend.windowRestartSerial) || 0 : 0
+    readonly property string windowRestartId: root.backend
+        ? String(root.backend.windowRestartId || "") : ""
+    readonly property string windowRestartAppId: root.backend
+        ? String(root.backend.windowRestartAppId || "") : ""
+    readonly property int windowRestartPid: root.backend
+        ? Number(root.backend.windowRestartPid) || 0 : 0
+    readonly property string windowRestartTitle: root.backend
+        ? String(root.backend.windowRestartTitle || "") : ""
+    readonly property real windowRestartX: root.backend
+        ? Number(root.backend.windowRestartX) || 0 : 0
+    readonly property real windowRestartY: root.backend
+        ? Number(root.backend.windowRestartY) || 0 : 0
 
     function windowById(windowId): var {
         return root.backend ? root.backend.windowById(windowId) : null;

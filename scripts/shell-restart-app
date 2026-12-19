@@ -1,0 +1,388 @@
+#!/usr/bin/env python3
+"""Reinicia la aplicación de una ventana nativa de Umbriel.
+
+Lo invoca el botón de reinicio de la barra de título, después de la
+confirmación del shell. Primero guarda cómo se lanzó el proceso (Steam,
+entrada de escritorio o cmdline/cwd/entorno) y luego lo termina y lo relanza.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+
+def log(message: str) -> None:
+    state = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local/state"))
+    try:
+        path = state / "umbriel" / "restart-app.log"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as output:
+            output.write(time.strftime("%Y-%m-%d %H:%M:%S ") + message + "\n")
+    except OSError:
+        pass
+
+
+def read_bytes(path: Path) -> bytes:
+    try:
+        return path.read_bytes()
+    except OSError:
+        return b""
+
+
+def readlink(path: Path) -> str:
+    try:
+        return os.readlink(path)
+    except OSError:
+        return ""
+
+
+def process_stat(pid: int) -> tuple[int, int, str] | None:
+    """Devuelve (ppid, pgrp, estado) de un proceso Linux."""
+    try:
+        data = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    end = data.rfind(")")
+    if end < 0:
+        return None
+    fields = data[end + 2 :].split()
+    if len(fields) < 3:
+        return None
+    try:
+        return int(fields[1]), int(fields[2]), fields[0]
+    except ValueError:
+        return None
+
+
+def descendants(pid: int) -> list[int]:
+    children: dict[int, list[int]] = {}
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        child = int(entry.name)
+        stat = process_stat(child)
+        if stat is None:
+            continue
+        parent = stat[0]
+        children.setdefault(parent, []).append(child)
+    result: list[int] = []
+    pending = list(children.get(pid, []))
+    while pending:
+        current = pending.pop()
+        result.append(current)
+        pending.extend(children.get(current, []))
+    return result
+
+
+def is_alive(pid: int) -> bool:
+    stat = process_stat(pid)
+    if stat is None or stat[2] == "Z":
+        return False
+    return True
+
+
+def terminate_process_tree(pid: int) -> None:
+    if pid <= 1 or pid == os.getpid():
+        return
+    targets = [pid, *descendants(pid)]
+    # Los hijos primero y el proceso principal al final evita que genere más
+    # ventanas mientras se cierra el árbol.
+    for target in reversed(targets):
+        try:
+            os.kill(target, signal.SIGTERM)
+        except OSError:
+            pass
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline:
+        if not any(is_alive(target) for target in targets):
+            return
+        time.sleep(0.05)
+    for target in reversed(targets):
+        if is_alive(target):
+            try:
+                os.kill(target, signal.SIGKILL)
+            except OSError:
+                pass
+    deadline = time.monotonic() + 1.0
+    while time.monotonic() < deadline and any(is_alive(target) for target in targets):
+        time.sleep(0.05)
+
+
+def snapshot_process(pid: int) -> dict:
+    base = Path("/proc") / str(pid)
+    raw_cmdline = read_bytes(base / "cmdline")
+    cmdline: list[str] = []
+    environment: dict[str, str] = {}
+    if raw_cmdline:
+        cmdline = [
+            item.decode("utf-8", "surrogateescape")
+            for item in raw_cmdline.split(b"\0")
+            if item
+        ]
+    raw_env = read_bytes(base / "environ")
+    if raw_env:
+        for item in raw_env.split(b"\0"):
+            if b"=" not in item:
+                continue
+            key, value = item.split(b"=", 1)
+            try:
+                environment[key.decode("utf-8", "surrogateescape")] = value.decode(
+                    "utf-8", "surrogateescape"
+                )
+            except UnicodeError:
+                pass
+    return {
+        "cmdline": cmdline,
+        "environ": environment,
+        "cwd": readlink(base / "cwd"),
+        "exe": readlink(base / "exe"),
+    }
+
+
+def merged_environment(saved: dict[str, str]) -> dict[str, str]:
+    # La sesión actual manda sobre variables de entorno antiguas (pantalla,
+    # D-Bus, PATH); el resto del entorno guardado se conserva para apps que lo
+    # necesitan (WINEPREFIX, SteamAppId, LD_LIBRARY_PATH de un juego).
+    env = dict(saved)
+    env.update(os.environ)
+    env.pop("DESKTOP_STARTUP_ID", None)
+    return env
+
+
+def launch_detached(
+    command: list[str],
+    environment: dict[str, str],
+    cwd: str | None = None,
+) -> bool:
+    if not command or not command[0]:
+        return False
+    try:
+        subprocess.Popen(
+            command,
+            cwd=cwd if cwd and Path(cwd).is_dir() else None,
+            env=environment,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def application_dirs() -> list[Path]:
+    data_home = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local/share"))
+    directories = [data_home / "applications"]
+    data_dirs = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+    for item in data_dirs.split(":"):
+        if item:
+            directories.append(Path(item) / "applications")
+    # Exportaciones de Flatpak por si el escritorio no las añadió a XDG_DATA_DIRS.
+    directories.extend(
+        [
+            data_home / "flatpak/exports/share/applications",
+            Path("/var/lib/flatpak/exports/share/applications"),
+        ]
+    )
+    unique: list[Path] = []
+    seen: set[str] = set()
+    for directory in directories:
+        key = str(directory)
+        if key not in seen and directory.is_dir():
+            seen.add(key)
+            unique.append(directory)
+    return unique
+
+
+def parse_desktop_file(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    section = ""
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return values
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith("[") and stripped.endswith("]"):
+            section = stripped
+            continue
+        if section != "[Desktop Entry]" or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        values[key.strip()] = value.strip()
+    return values
+
+
+def find_desktop_entry(app_id: str) -> tuple[Path, dict[str, str]] | None:
+    wanted = app_id.casefold()
+    if not wanted:
+        return None
+    best: tuple[int, float, Path, dict[str, str]] | None = None
+    order = 0.0
+    for directory in application_dirs():
+        try:
+            entries = sorted(directory.glob("*.desktop"))
+        except OSError:
+            continue
+        for path in entries:
+            order += 1.0
+            data = parse_desktop_file(path)
+            if not data:
+                continue
+            if data.get("Type", "Application") != "Application":
+                continue
+            if data.get("Hidden", "").lower() == "true":
+                continue
+            stem = path.name[: -len(".desktop")]
+            score = 0
+            if stem.casefold() == wanted:
+                score = 100
+            elif data.get("StartupWMClass", "").casefold() == wanted:
+                score = 90
+            exec_line = data.get("Exec", "")
+            if score == 0 and exec_line:
+                try:
+                    tokens = shlex.split(re.sub(r"%[fFuUdDnNickvm]", "", exec_line).replace("%%", "%"))
+                except ValueError:
+                    tokens = []
+                if tokens:
+                    base = Path(tokens[-1] if tokens[0] in ("env",) and len(tokens) > 1 else tokens[0]).name
+                    if base.casefold() == wanted:
+                        score = 70
+            if score > 0 and (best is None or score > best[0] or (score == best[0] and order < best[1])):
+                best = (score, order, path, data)
+    if best is None:
+        return None
+    return best[2], best[3]
+
+
+def launch_desktop_entry(
+    app_id: str, saved_env: dict[str, str], cwd: str | None
+) -> bool:
+    found = find_desktop_entry(app_id)
+    if found is None:
+        return False
+    path, data = found
+    env = merged_environment(saved_env)
+    working_dir = data.get("Path") or cwd or str(Path.home())
+    gio = shutil.which("gio")
+    if gio:
+        if launch_detached([gio, "launch", str(path)], env, working_dir):
+            return True
+    exec_line = data.get("Exec", "")
+    if not exec_line:
+        return False
+    command_text = re.sub(r"%[fFuUdDnNickvm]", "", exec_line).replace("%%", "%")
+    try:
+        command = shlex.split(command_text)
+    except ValueError:
+        return False
+    if not command:
+        return False
+    if data.get("Terminal", "").lower() == "true":
+        terminal = shutil.which("x-terminal-emulator") or shutil.which("foot")
+        if terminal:
+            command = [terminal, "-e", *command]
+    return launch_detached(command, env, working_dir)
+
+
+def launch_from_proc(snapshot: dict) -> bool:
+    cmdline = list(snapshot.get("cmdline") or [])
+    exe = snapshot.get("exe") or ""
+    cwd = snapshot.get("cwd") or None
+    env = merged_environment(snapshot.get("environ") or {})
+    if not cmdline and exe:
+        cmdline = [exe]
+    if not cmdline:
+        return False
+    first = cmdline[0]
+    resolved = ""
+    if "/" in first:
+        candidate = Path(first)
+        if not candidate.is_absolute() and cwd:
+            candidate = Path(cwd) / candidate
+        if candidate.exists():
+            resolved = str(candidate)
+    else:
+        resolved = shutil.which(first, path=env.get("PATH")) or ""
+    if not resolved:
+        # Un ejecutable de Wine puede publicar una ruta de Windows en argv[0];
+        # /proc/<pid>/exe conserva el binario Linux que lo lanzó.
+        if exe and Path(exe).exists():
+            resolved = exe
+        else:
+            return False
+    cmdline[0] = resolved
+    return launch_detached(cmdline, env, cwd)
+
+
+def relaunch(app_id: str, snapshot: dict) -> bool:
+    steam_match = re.fullmatch(r"steam_app_(\d+)", app_id)
+    if steam_match:
+        steam_candidates = [
+            shutil.which("steam"),
+            "/usr/bin/steam",
+            "/usr/games/steam",
+            str(Path.home() / ".local/share/Steam/steam.sh"),
+            str(Path.home() / ".steam/steam/steam.sh"),
+        ]
+        steam = next(
+            (candidate for candidate in steam_candidates if candidate and Path(candidate).exists()),
+            "",
+        )
+        if steam:
+            # El cliente de Steam debe arrancar con el entorno actual del
+            # shell; el del juego incluye SteamAppId/SteamGameId antiguos.
+            env = dict(os.environ)
+            for key in ("WAYLAND_DISPLAY", "DISPLAY", "XDG_RUNTIME_DIR", "XAUTHORITY"):
+                if key not in env and key in snapshot.get("environ", {}):
+                    env[key] = snapshot["environ"][key]
+            if launch_detached([steam, "-applaunch", steam_match.group(1)], env):
+                log(f"steam -applaunch {steam_match.group(1)}")
+                return True
+    if launch_desktop_entry(app_id, snapshot.get("environ") or {}, snapshot.get("cwd")):
+        log(f"desktop entry {app_id}")
+        return True
+    if launch_from_proc(snapshot):
+        log(f"/proc fallback {app_id}: {' '.join(snapshot.get('cmdline') or [])}")
+        return True
+    return False
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="reinicia la aplicación de una ventana de Umbriel")
+    parser.add_argument("--window", default="")
+    parser.add_argument("--app", default="")
+    parser.add_argument("--pid", type=int, default=0)
+    args = parser.parse_args()
+
+    pid = int(args.pid or 0)
+    app_id = (args.app or "").strip()
+    snapshot = snapshot_process(pid) if pid > 1 and is_alive(pid) else {}
+    if pid > 1 and snapshot:
+        log(f"reinicio de {app_id or '?'} pid={pid} ventana={args.window}")
+        terminate_process_tree(pid)
+    elif pid > 1:
+        # El proceso ya no existe; puede que el botón se pulsara mientras se
+        # cerraba. Se intenta relanzar por app id si hay forma de hacerlo.
+        log(f"pid {pid} ya no estaba vivo para {app_id or '?'}")
+    if not relaunch(app_id, snapshot):
+        log(f"no se pudo relanzar {app_id or '?'} pid={pid}")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

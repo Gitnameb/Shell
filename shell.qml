@@ -30,6 +30,7 @@ ShellRoot {
         BatteryState.hide();
         TrayState.hide();
         windowVolumePopup.hide();
+        restartAppPopup.hide();
     }
 
     // BlueZ enciende el adaptador al arrancar (AutoEnable=true) y no recuerda
@@ -58,6 +59,9 @@ ShellRoot {
     WindowVolumePopup {
         id: windowVolumePopup
     }
+    RestartAppPopup {
+        id: restartAppPopup
+    }
 
     // Fase 3: controles de ventana al mantener Super y barra de título por
     // ventana. El cambio de modo vive en el icono del escritorio activo, no en
@@ -72,6 +76,17 @@ ShellRoot {
                 return;
             windowVolumePopup.show(CompositorState.windowVolumeId,
                 CompositorState.windowVolumeX, CompositorState.windowVolumeY);
+        }
+
+        function onWindowRestartSerialChanged(): void {
+            if (CompositorState.windowRestartSerial <= 0)
+                return;
+            restartAppPopup.show(CompositorState.windowRestartId,
+                CompositorState.windowRestartAppId,
+                CompositorState.windowRestartPid,
+                CompositorState.windowRestartTitle,
+                CompositorState.windowRestartX,
+                CompositorState.windowRestartY);
         }
 
         // Respaldo del captador de clics: si una ventana recibe el foco

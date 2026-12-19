@@ -128,6 +128,7 @@ dentro de un HOME privado.
 | `scripts/install-packages.sh` | Módulo de repositorios, paquetes y servicios. |
 | `scripts/install-steam-libs.sh` | Habilita i386 e instala las librerías de 32 bits de Steam. |
 | `scripts/aimp-umbriel.sh` | Prepara AIMP para Linux en Umbriel (lanzadores, menú y exclusión del render fijo). |
+| `scripts/shell-restart-app` | Bota de `RestartAppPopup.qml`: termina el árbol de la app y la relanza por Steam, entrada de escritorio o `/proc`. |
 | `scripts/install-shutdown.sh` | Reduce el plazo para cerrar las aplicaciones antes de apagar. |
 | `scripts/network.sh` | Módulo de NetworkManager, Ethernet y Wi-Fi. |
 | `scripts/install-user-config.sh` | Módulo de enlaces, configuración del HOME y terminal de Thunar. |
