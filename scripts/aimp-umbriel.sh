@@ -22,6 +22,7 @@ set -Eeuo pipefail
 AIMP_DIR=${AIMP_DIR:-/opt/aimp}
 BIN_DIR=${BIN_DIR:-$HOME/.local/bin}
 APPS_DIR=${APPS_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/applications}
+SYSTEM_APPS_DIR=${SYSTEM_APPS_DIR:-/usr/share/applications}
 CONFIG_FILE=${UMBRIEL_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/umbriel/config.toml}
 
 # Marca que identifica lo que ha creado este script. Sin ella no se sobrescribe
@@ -75,6 +76,8 @@ Variables de entorno:
   BIN_DIR         Directorio de los lanzadores (por defecto ~/.local/bin)
   APPS_DIR        Directorio de las entradas .desktop
                   (por defecto ~/.local/share/applications)
+  SYSTEM_APPS_DIR Directorio de las entradas del sistema
+                  (por defecto /usr/share/applications)
   UMBRIEL_CONFIG  Configuración de Umbriel
                   (por defecto ~/.config/umbriel/config.toml)
 
@@ -166,14 +169,25 @@ install_wrapper() {
 
 # Reescribe las líneas Exec de una entrada .desktop para que usen los
 # lanzadores. Conserva el resto del archivo y añade la marca de gestión.
+# La copia conserva el nombre de archivo del sistema: así sustituye a la
+# entrada oficial (mismo id) en vez de duplicarla en el cajón de apps.
 install_desktop_entry() {
-    local name=$1 src="/usr/share/applications/$1.desktop"
-    local dest="$APPS_DIR/$1.desktop"
+    local label=$1
+    shift
+    local candidate src= dest
 
-    if [[ ! -f $src ]]; then
-        warn "no encuentro $src; se omite la entrada de menú $name"
+    for candidate in "$@"; do
+        if [[ -f "$SYSTEM_APPS_DIR/$candidate.desktop" ]]; then
+            src="$SYSTEM_APPS_DIR/$candidate.desktop"
+            break
+        fi
+    done
+    if [[ -z $src ]]; then
+        warn "no encuentro ninguna de estas entradas en $SYSTEM_APPS_DIR: $*; se omite $label"
         return 0
     fi
+
+    dest="$APPS_DIR/$(basename -- "$src")"
 
     if [[ -e $dest ]] && ! is_managed "$dest" && (( ! FORCE )); then
         warn "$dest ya existe y no lo creó este script; se omite (usa --force para sustituirlo)"
@@ -192,8 +206,14 @@ import os
 import re
 import sys
 
-src, dest, marker, *wrappers = sys.argv[1:]
-paths = {os.path.basename(p).lower(): p for p in wrappers}
+src, dest, marker, main, converter, tag_editor = sys.argv[1:]
+paths = {
+    "aimp": main,
+    "aimp-ac": converter,
+    "aimpac": converter,
+    "aimp-ate": tag_editor,
+    "aimpate": tag_editor,
+}
 
 with open(src, encoding="utf-8") as fh:
     lines = fh.read().splitlines()
@@ -222,6 +242,24 @@ os.replace(tmp, dest)
 PY
 
     log "entrada de menú lista: $dest"
+}
+
+# Las versiones anteriores del script copiaban las entradas con nombres
+# distintos a los del paquete oficial (aimp.desktop, aimpac.desktop,
+# aimpate.desktop), lo que dejaba dos AIMP en el cajón. Se retiran solo si
+# llevan la marca de gestión.
+remove_legacy_desktop_entries() {
+    local name file
+
+    for name in aimp aimpac aimpate; do
+        file="$APPS_DIR/$name.desktop"
+        [[ -e $file ]] || continue
+        if ! is_managed "$file" && (( ! FORCE )); then
+            warn "$file no lo creó este script; se omite (usa --force para borrarlo)"
+            continue
+        fi
+        run rm -f -- "$file"
+    done
 }
 
 # Añade o quita "aimp" de general.fixed_render_exclude sin reformatear el
@@ -412,9 +450,10 @@ install() {
 
     log "entradas de menú en $APPS_DIR"
     run mkdir -p -- "$APPS_DIR"
-    install_desktop_entry aimp
-    install_desktop_entry aimpac
-    install_desktop_entry aimpate
+    remove_legacy_desktop_entries
+    install_desktop_entry "AIMP" ru.aimp.app aimp
+    install_desktop_entry "Audio Converter" ru.aimp.app.uac aimp-ac aimpac
+    install_desktop_entry "Advanced Tag Editor" ru.aimp.app.ute aimp-ate aimpate
 
     if command -v update-desktop-database >/dev/null 2>&1; then
         run update-desktop-database "$APPS_DIR"
@@ -450,7 +489,7 @@ EOF
 }
 
 remove() {
-    local file names=(aimp aimpac aimpate) name
+    local file names=(ru.aimp.app ru.aimp.app.uac ru.aimp.app.ute aimp aimpac aimpate aimp-ac aimp-ate) name
 
     log "quitando lanzadores"
     for name in "${names[@]}"; do

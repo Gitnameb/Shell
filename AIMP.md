@@ -92,19 +92,29 @@ echo "$XDG_CURRENT_DESKTOP"   # umbriel
 
 ### 2. Entradas de menú
 
-El `.desktop` del sistema (`/usr/share/applications/aimp.desktop`) usa
-`Exec=aimp %U`, que encontraría el lanzador por `PATH`, pero sus acciones
-llaman directamente a los binarios:
+El paquete oficial instala tres entradas en `/usr/share/applications/`:
 
-```ini
-Exec=/opt/aimp/AIMPac
-Exec=/opt/aimp/AIMPate
-```
+- `ru.aimp.app.desktop` para AIMP.
+- `ru.aimp.app.uac.desktop` para el conversor.
+- `ru.aimp.app.ute.desktop` para el editor de etiquetas.
 
-Por eso el script copia las tres entradas a
-`~/.local/share/applications/` y reescribe todas las líneas `Exec` para que
-usen los lanzadores de `~/.local/bin`. La copia de usuario tiene prioridad
-sobre la del sistema, así que también sobrevive a una actualización del paquete.
+La entrada principal usa `Exec=aimp %U`, que encontraría el lanzador por
+`PATH`, pero las acciones y las otras dos entradas llaman a los comandos del
+sistema (`aimp-ac`, `aimp-ate`), que no pasan por el lanzador y volverían a
+mostrar el diálogo de Umbriel.
+
+Por eso el script copia las tres entradas a `~/.local/share/applications/`
+**conservando el mismo nombre de archivo** y reescribe todas las líneas `Exec`
+para que usen los lanzadores de `~/.local/bin` (`aimp`, `aimpac`, `aimpate`).
+Al tener el mismo id que las del sistema, la copia de usuario las sustituye:
+no aparecen entradas duplicadas y se conservan sus iconos
+(`ru.aimp.app`, `ru.aimp.app.uac`, `ru.aimp.app.ute`). También sobrevive a
+una actualización del paquete.
+
+En versiones anteriores del paquete las entradas se llamaban `aimp.desktop`,
+`aimpac.desktop` y `aimpate.desktop`. El script acepta ambos juegos de nombres
+y, al ejecutarse de nuevo, retira las copias antiguas gestionadas
+(`X-AIMP-Umbriel-Managed=true`) que dejaban dos AIMP en el cajón y sin icono.
 
 El script añade `X-AIMP-Umbriel-Managed=true` a las copias. Esa marca le
 permite saber qué archivos puede sustituir o borrar sin tocar nada tuyo.
@@ -169,6 +179,7 @@ Variables de entorno, por si AIMP está en otra ruta:
 | `AIMP_DIR` | `/opt/aimp` |
 | `BIN_DIR` | `~/.local/bin` |
 | `APPS_DIR` | `~/.local/share/applications` |
+| `SYSTEM_APPS_DIR` | `/usr/share/applications` |
 | `UMBRIEL_CONFIG` | `~/.config/umbriel/config.toml` |
 
 ## Qué toca
@@ -176,10 +187,14 @@ Variables de entorno, por si AIMP está en otra ruta:
 | Ruta | Contenido |
 | --- | --- |
 | `~/.local/bin/aimp`, `aimpac`, `aimpate` | Lanzadores con `XDG_CURRENT_DESKTOP=GNOME`. |
-| `~/.local/share/applications/aimp.desktop` | Entrada principal y acciones del menú. |
-| `~/.local/share/applications/aimpac.desktop` | Conversor de audio. |
-| `~/.local/share/applications/aimpate.desktop` | Editor de etiquetas. |
+| `~/.local/share/applications/ru.aimp.app.desktop` | Entrada principal y acciones del menú. |
+| `~/.local/share/applications/ru.aimp.app.uac.desktop` | Conversor de audio. |
+| `~/.local/share/applications/ru.aimp.app.ute.desktop` | Editor de etiquetas. |
 | `~/.config/umbriel/config.toml` | `general.fixed_render_exclude`. |
+
+Si el paquete usa los nombres antiguos, las copias se llaman `aimp.desktop`,
+`aimpac.desktop` y `aimpate.desktop`. Las copias antiguas gestionadas que
+sobran se eliminan al ejecutar de nuevo el script.
 
 Nada de esto está en `install.sh`: es un extra opcional. Quien no use AIMP no
 necesita ejecutarlo.
@@ -232,9 +247,12 @@ A mano sería:
 
 ```sh
 rm ~/.local/bin/aimp ~/.local/bin/aimpac ~/.local/bin/aimpate
-rm ~/.local/share/applications/aimp.desktop \
-   ~/.local/share/applications/aimpac.desktop \
-   ~/.local/share/applications/aimpate.desktop
+rm -f ~/.local/share/applications/ru.aimp.app.desktop \
+      ~/.local/share/applications/ru.aimp.app.uac.desktop \
+      ~/.local/share/applications/ru.aimp.app.ute.desktop \
+      ~/.local/share/applications/aimp.desktop \
+      ~/.local/share/applications/aimpac.desktop \
+      ~/.local/share/applications/aimpate.desktop
 update-desktop-database ~/.local/share/applications
 ```
 
@@ -253,10 +271,13 @@ conoce `fixed_render_exclude` (versión anterior a `3642ef7`). Actualiza el edit
 o repite con `--no-exclude`; AIMP funcionará igual, solo se queda el
 comportamiento del render fijo.
 
-**El menú muestra dos AIMP.** No debería: la entrada de
-`~/.local/share/applications` sustituye a la del sistema con el mismo nombre de
-archivo. Si pasa, ejecuta `update-desktop-database ~/.local/share/applications`
-y vuelve a abrir el menú.
+**El menú muestra dos AIMP o uno sin icono.** Pasaba con las copias antiguas
+`aimp.desktop`/`aimpac.desktop`/`aimpate.desktop`, que tenían un id distinto al
+de las entradas oficiales `ru.aimp.app*.desktop`. Vuelve a ejecutar
+`./scripts/aimp-umbriel.sh`: migra las entradas a los nombres del sistema,
+recupera los iconos y borra las copias antiguas gestionadas. Si el cajón aún
+las muestra, ejecuta `update-desktop-database ~/.local/share/applications` y
+reinicia el shell o vuelve a iniciar sesión.
 
 **No suena.** Comprueba el dispositivo elegido en AIMP y el estado de ALSA:
 
