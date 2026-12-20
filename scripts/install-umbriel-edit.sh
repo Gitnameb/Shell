@@ -247,19 +247,19 @@ if (( BUILD_ONLY )); then
     exit 0
 fi
 
-# La plantilla ya incluye el botón de volumen, pero una instalación anterior
-# conserva su lista de botones. Solo se añade cuando sigue siendo exactamente
-# la lista por defecto del shell: una lista personalizada no se toca. Se llama
-# también cuando el binario ya está instalado, para completar la migración.
-ensure_volume_button() {
+# La plantilla ya incluye los botones del edit, pero una instalación anterior
+# conserva su lista de botones. Solo se actualiza cuando sigue siendo exactamente
+# una de las listas por defecto antiguas: una lista personalizada no se toca. Se
+# llama también cuando el binario ya está instalado, para completar la migración.
+ensure_title_bar_buttons() {
     local config_toml="$HOME/.config/umbriel/config.toml"
-    local config_setter add_volume
+    local config_setter migrate_buttons
     config_setter=$(command -v shell-config-set 2>/dev/null || true)
     if [[ -z "$config_setter" && -x "$HOME/.local/bin/shell-config-set" ]]; then
         config_setter="$HOME/.local/bin/shell-config-set"
     fi
     [[ -f "$config_toml" && -n "$config_setter" ]] || return 0
-    add_volume=$(
+    migrate_buttons=$(
         python3 - "$config_toml" <<'PY' 2>/dev/null || echo no
 import sys
 import tomllib
@@ -267,15 +267,18 @@ import tomllib
 with open(sys.argv[1], "rb") as handle:
     config = tomllib.load(handle)
 buttons = config.get("appearance", {}).get("title_bar", {}).get("buttons")
-legacy = ["float", "pin", "fullscreen", "move", "minimize", "maximize", "close"]
-print("yes" if buttons == legacy else "no")
+known_defaults = (
+    ["float", "pin", "fullscreen", "move", "minimize", "maximize", "close"],
+    ["volume", "float", "pin", "fullscreen", "move", "minimize", "maximize", "close"],
+)
+print("yes" if buttons in known_defaults else "no")
 PY
     )
-    [[ "$add_volume" == "yes" ]] || return 0
-    log "Añadiendo el botón de volumen a la barra de título."
+    [[ "$migrate_buttons" == "yes" ]] || return 0
+    log "Actualizando los botones por defecto de la barra de título."
     run "$config_setter" --section appearance.title_bar \
-        buttons='["volume", "float", "pin", "fullscreen", "move", "minimize", "maximize", "close"]' \
-        || warn "No se pudo añadir el botón de volumen; revisa $config_toml."
+        buttons='["volume", "float", "pin", "fullscreen", "move", "minimize", "maximize", "fixed_render", "restart", "close"]' \
+        || warn "No se pudieron actualizar los botones; revisa $config_toml."
     if [[ -x "$HOME/.local/bin/umbriel-config-guard" ]]; then
         run env UMBRIEL_CONFIG="$config_toml" \
             "$HOME/.local/bin/umbriel-config-guard" save \
@@ -291,7 +294,7 @@ current_hash=$(sha "$INSTALLED_BIN" 2>/dev/null || true)
 
 if [[ -n "$build_hash" && "$build_hash" == "$current_hash" ]]; then
     log "El binario instalado ya es este mismo edit. No hay nada que hacer."
-    ensure_volume_button
+    ensure_title_bar_buttons
     exit 0
 fi
 
@@ -354,7 +357,7 @@ installed_hash=$(sha "$INSTALLED_BIN" 2>/dev/null || true)
 log "Edit instalado correctamente."
 "$INSTALLED_BIN" --version 2>/dev/null || warn "No se pudo comprobar 'umbriel --version'."
 
-ensure_volume_button
+ensure_title_bar_buttons
 
 cat <<'EOF'
 
